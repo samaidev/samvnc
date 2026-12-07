@@ -48,7 +48,7 @@ jobs:
             exit 0
           fi
           FNAME="${URL##*/}"
-          VER="${FNAME#SamVNC-}"; VER="${VER%.exe}"
+          VER=$(printf '%s' "$FNAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)
           curl -fsSL --retry 3 -o "$FNAME" "$URL"
           echo "ver=$VER"     >> "$GITHUB_OUTPUT"
           echo "fname=$FNAME" >> "$GITHUB_OUTPUT"
