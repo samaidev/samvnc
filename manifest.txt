@@ -1,4 +1,4 @@
-v1.7.3-windows-amd64-setup
-SamVNC-1.7.3-windows-amd64-setup.exe
-11179741
-5dd63a457b1d0c80bb4887ca3b2a9913dd59e763afcdddc90a5eeaf0ace23655
+v1.5.2-windows-amd64-setup
+SamVNC-1.5.2-windows-amd64-setup.exe
+11181670
+464b16568531fd2a01e2d0be95cecca285561df8b337921143b7653793959e0d
