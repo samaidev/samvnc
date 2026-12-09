@@ -26,7 +26,7 @@ SetupIconFile={#SetupIcon}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\samvnc-tray-windows-amd64.exe
+UninstallDisplayIcon={app}\tray_icon.ico
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 SetupLogging=yes
@@ -49,9 +49,13 @@ Source: "samvnc-tray-windows-amd64.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tray_icon.ico"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
-Name: "{group}\SamVNC"; Filename: "{app}\samvnc-tray-windows-amd64.exe"
+; [icon-fix 2026-12-09] Go 产物 samvnc-tray-windows-amd64.exe 不嵌图标资源，
+; 不写 IconFilename 时 Windows 只能回落到 exe 默认图标 → 桌面/开始菜单是
+; 通用监视器白框。{app}\tray_icon.ico 是产品自带的多尺寸 logo（16..256），
+; 直接指过去，桌面图标与托盘图标就一致了。
+Name: "{group}\SamVNC"; Filename: "{app}\samvnc-tray-windows-amd64.exe"; IconFilename: "{app}\tray_icon.ico"
 Name: "{group}\Uninstall SamVNC"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\SamVNC"; Filename: "{app}\samvnc-tray-windows-amd64.exe"; Tasks: desktopicon
+Name: "{autodesktop}\SamVNC"; Filename: "{app}\samvnc-tray-windows-amd64.exe"; IconFilename: "{app}\tray_icon.ico"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
