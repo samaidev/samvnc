@@ -12,6 +12,7 @@ GitHub Actions 与 wei 构建机共用同一份脚本，保证公开仓 / 私密
 槽位规则（与 catalog.json channels.*.accounts 一一对应，同一产品恒落同一账号）：
     MS: sha256(id) % 5  -> liuwei168 / ctz168 / luoyunlan168 / zhuqingshui168 / zhubaohua168
     HF: sha256(id) % 3  -> tchbcn / gasschina / mojoz
+    例外（MS_ACCOUNT_OVERRIDES）：MS_TOKEN 对应账号与槽位账号不一致时，固定落到 token 所属账号。
 """
 from __future__ import annotations
 
@@ -28,6 +29,13 @@ from pathlib import Path
 
 def slot_index(product_id: str, n_accounts: int) -> int:
     return int(hashlib.sha256(product_id.encode()).hexdigest(), 16) % n_accounts
+
+
+# MS_TOKEN 属于 luoyunlan168，与 samvnc 的 sha256 槽位 (zhuqingshui168) 不一致，
+# 上传会 403 PermissionDenied；samvnc 固定使用 luoyunlan168。
+MS_ACCOUNT_OVERRIDES = {
+    "samvnc": "luoyunlan168",
+}
 
 
 def sha256_of(path: Path) -> str:
@@ -235,7 +243,9 @@ def main() -> int:
     cat0 = json.loads(catalog_path.read_text(encoding="utf-8"))
     ms_accounts = cat0["channels"]["ms"]["accounts"]
     hf_accounts = cat0["channels"]["hf"]["accounts"]
-    ms_account = args.account_ms or ms_accounts[slot_index(args.product, len(ms_accounts))]
+    ms_account = (args.account_ms
+                  or MS_ACCOUNT_OVERRIDES.get(args.product)
+                  or ms_accounts[slot_index(args.product, len(ms_accounts))])
     hf_account = args.account_hf or hf_accounts[slot_index(args.product, len(hf_accounts))]
     print(f"[publish] slot: ms={ms_account} hf={hf_account}")
 
