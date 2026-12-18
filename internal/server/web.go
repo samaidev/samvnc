@@ -21,6 +21,13 @@ var assetFiles = map[string]bool{
         "index.html": true,
         "client.js":  true,
         "style.css":  true,
+
+        // RDP client page + embedded ironrdp-wasm runtime.
+        "rdp.html":           true,
+        "rdp.css":            true,
+        "rdp.js":             true,
+        "rdp_client.js":      true,
+        "rdp_client_bg.wasm": true,
 }
 
 // handleIndex routes all HTTP traffic. The WebSocket endpoint is matched by
@@ -31,6 +38,31 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
         // API endpoints — match "/api/" anywhere in path (for aitun prefix).
         if strings.Contains(p, "/api/") {
                 s.handleAPI(w, r)
+                return
+        }
+
+        // RDP WebSocket proxy (RDCleanPath) — checked before the generic /ws
+        // route because its path also ends in "/ws".
+        if p == "/rdp/ws" || strings.HasSuffix(p, "/rdp/ws") {
+                s.handleRDPProxy(w, r)
+                return
+        }
+
+        // RDP client page (computer list + remote desktop).
+        if p == "/rdp" || strings.HasSuffix(p, "/rdp") || strings.HasSuffix(p, "/rdp/") {
+                sub, err := fs.Sub(assetsFS, "assets")
+                if err != nil {
+                        http.Error(w, "asset error", http.StatusInternalServerError)
+                        return
+                }
+                data, err := fs.ReadFile(sub, "rdp.html")
+                if err != nil {
+                        http.NotFound(w, r)
+                        return
+                }
+                w.Header().Set("Content-Type", "text/html; charset=utf-8")
+                w.Header().Set("Cache-Control", "no-store")
+                _, _ = w.Write(data)
                 return
         }
 
@@ -76,6 +108,12 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
                 w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
         case strings.HasSuffix(base, ".css"):
                 w.Header().Set("Content-Type", "text/css; charset=utf-8")
+        case strings.HasSuffix(base, ".wasm"):
+                w.Header().Set("Content-Type", "application/wasm")
+        }
+        // RDP page assets change with the embedded client; always revalidate.
+        if strings.HasPrefix(base, "rdp") {
+                w.Header().Set("Cache-Control", "no-cache")
         }
 
         if assetFiles[base] {

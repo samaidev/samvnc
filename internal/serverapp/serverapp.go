@@ -173,6 +173,17 @@ func (a *App) URL() string {
 	return a.url
 }
 
+// LocalURL returns the local HTTP base URL of the embedded server, e.g.
+// "http://127.0.0.1:8091" (the listen address after any busy-port retry).
+func (a *App) LocalURL() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cfg.ListenAddr == "" {
+		return ""
+	}
+	return "http://" + a.cfg.ListenAddr
+}
+
 // Wait blocks until the app is stopped (via Stop). It is the in-process
 // equivalent of waiting on the old samvnc-server child process.
 func (a *App) Wait() {

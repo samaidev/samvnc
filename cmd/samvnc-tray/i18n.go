@@ -54,6 +54,7 @@ var msgMap = map[string]i18nPair{
         "menu.stop":       {"Stop", "停止"},
         "menu.autostart":  {"Auto-start on boot", "开机自动启动"},
         "menu.settings":   {"Settings...", "设置..."},
+        "menu.rdp":        {"RDP Remote Desktop", "RDP 远程桌面"},
         "menu.copy":       {"Copy Address", "复制地址"},
         "menu.exit":       {"Exit", "退出"},
 

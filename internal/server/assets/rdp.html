@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#F7F4ED" />
+  <title>SamVNC · RDP</title>
+  <link rel="stylesheet" href="rdp.css" />
+</head>
+<body>
+  <!-- ============================ 列表视图 ============================ -->
+  <div id="listView">
+    <header id="listTop">
+      <button id="homeBtn" class="icon-btn" data-i18n-title="home.btn" title="SamVNC 主页" aria-label="主页">◀</button>
+      <div class="brand">SamVNC <span class="brand-tag">RDP</span></div>
+      <div class="spacer"></div>
+      <button class="lang-btn" data-i18n-title="lang.title" title="语言">EN</button>
+      <button id="addBtn" class="add-btn" data-i18n-title="add.btn" title="添加电脑" aria-label="添加电脑">＋</button>
+    </header>
+    <div id="listBody">
+      <aside id="sidebar">
+        <div class="side-title" data-i18n="side.title">计算机列表</div>
+        <ul id="computerList"></ul>
+        <div id="emptyHint" data-i18n-html="empty.hint">还没有电脑。<br />点击右上角 <b>＋</b> 添加。</div>
+      </aside>
+      <main id="listMain">
+        <div class="welcome">
+          <div class="welcome-icon">🖥</div>
+          <h2 data-i18n="welcome.title">RDP 远程桌面</h2>
+          <p data-i18n="welcome.p1">在左侧列表点击一台电脑即可直接连接。</p>
+          <p data-i18n-html="welcome.p2">每台电脑右侧的 <b>☰</b> 可以连接、编辑或删除。</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ============================ 会话视图 ============================ -->
+  <div id="sessionView" class="hidden">
+    <div id="sessionBar">
+      <button id="backBtn" class="bar-btn" data-i18n="bar.back">← 返回</button>
+      <span id="sessionTitle"></span>
+      <span id="sessionStatus" data-i18n="status.connecting">连接中…</span>
+      <div class="spacer"></div>
+      <div id="qualityGroup" class="seg" data-i18n-title="quality.title" title="画面">
+        <button class="seg-btn" data-quality="smooth" data-i18n="quality.smooth">流畅</button>
+        <button class="seg-btn" data-quality="normal" data-i18n="quality.normal">正常</button>
+        <button class="seg-btn" data-quality="sharp" data-i18n="quality.sharp">清晰</button>
+      </div>
+      <button class="bar-btn lang-btn" data-i18n-title="lang.title" title="语言">EN</button>
+      <button id="kbToggle" class="bar-btn" data-i18n="bar.kb">⌨ 键盘</button>
+      <button id="fnToggle" class="bar-btn" data-i18n="bar.fn">Fn 功能键</button>
+      <button id="fsToggle" class="bar-btn" data-i18n-title="bar.fs" title="全屏">⛶</button>
+      <button id="disconnectBtn" class="bar-btn danger" data-i18n="bar.disconnect">断开</button>
+    </div>
+
+    <div id="stage">
+      <!-- WebGL 呈现画布：把 WASM 渲染结果作为纹理上屏，由 GPU 缩放。 -->
+      <canvas id="glCanvas" tabindex="0"></canvas>
+      <!-- WASM 实际渲染目标（离屏放置）。 -->
+      <canvas id="rdpCanvas" class="offscreen"></canvas>
+
+      <!-- 屏幕键盘输入框（移动端弹出系统输入法，经 Unicode 通道发送）。 -->
+      <textarea id="kbInput" rows="1" autocomplete="off" autocorrect="off"
+                autocapitalize="off" spellcheck="false"></textarea>
+
+      <!-- 功能键面板 -->
+      <div id="fnPanel" class="hidden">
+        <div class="fn-row">
+          <button class="fn-mod" data-code="ControlLeft">Ctrl</button>
+          <button class="fn-mod" data-code="AltLeft">Alt</button>
+          <button class="fn-mod" data-code="ShiftLeft">Shift</button>
+          <button class="fn-mod" data-code="MetaLeft">Win</button>
+          <button class="fn-close" data-i18n-title="fn.close" title="收起">✕</button>
+        </div>
+        <div class="fn-row">
+          <button data-code="Escape">Esc</button>
+          <button data-code="Tab">Tab</button>
+          <button data-code="Backspace">⌫</button>
+          <button data-code="Enter">⏎</button>
+          <button data-code="Space">␣</button>
+          <button data-code="Delete">Del</button>
+        </div>
+        <div class="fn-row">
+          <button data-code="ArrowUp">↑</button>
+          <button data-code="ArrowLeft">←</button>
+          <button data-code="ArrowDown">↓</button>
+          <button data-code="ArrowRight">→</button>
+          <button data-code="Home">Home</button>
+          <button data-code="End">End</button>
+        </div>
+        <div class="fn-row">
+          <button data-code="PageUp">PgUp</button>
+          <button data-code="PageDown">PgDn</button>
+          <button data-code="Insert">Ins</button>
+          <button data-code="PrintScreen">PrtSc</button>
+          <button data-code="CapsLock">Caps</button>
+          <button data-code="NumLock">Num</button>
+        </div>
+        <div class="fn-row">
+          <button data-code="F1">F1</button>
+          <button data-code="F2">F2</button>
+          <button data-code="F3">F3</button>
+          <button data-code="F4">F4</button>
+          <button data-code="F5">F5</button>
+          <button data-code="F6">F6</button>
+        </div>
+        <div class="fn-row">
+          <button data-code="F7">F7</button>
+          <button data-code="F8">F8</button>
+          <button data-code="F9">F9</button>
+          <button data-code="F10">F10</button>
+          <button data-code="F11">F11</button>
+          <button data-code="F12">F12</button>
+        </div>
+      </div>
+
+      <!-- 连接状态 / 错误覆盖层 -->
+      <div id="overlay" class="hidden">
+        <div class="overlay-card">
+          <div id="overlaySpinner" class="spinner"></div>
+          <h3 id="overlayTitle">连接中…</h3>
+          <p id="overlayMsg"></p>
+          <div class="overlay-actions">
+            <button id="overlayRetry" class="btn primary hidden" data-i18n="overlay.retry">重试</button>
+            <button id="overlayBack" class="btn" data-i18n="overlay.back">返回列表</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ 添加/编辑弹窗 ============================ -->
+  <div id="modal" class="hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">添加电脑</h3>
+        <button id="modalClose" class="icon-btn" data-i18n-title="modal.close" title="关闭">✕</button>
+      </div>
+      <form id="pcForm" autocomplete="off">
+        <input type="hidden" id="fId" />
+        <label class="field">
+          <span data-i18n="field.name">名称（可选）</span>
+          <input id="fName" type="text" data-i18n-ph="field.name.ph" placeholder="例如：办公室电脑" maxlength="80" />
+        </label>
+        <div class="field-row">
+          <label class="field grow">
+            <span data-i18n="field.host">地址（IP 或域名）</span>
+            <input id="fHost" type="text" data-i18n-ph="field.host.ph" placeholder="192.168.0.10 或 pc.example.com" required />
+          </label>
+          <label class="field port">
+            <span data-i18n="field.port">端口</span>
+            <input id="fPort" type="number" value="3389" min="1" max="65535" />
+          </label>
+        </div>
+        <label class="field">
+          <span data-i18n="field.user">用户名</span>
+          <input id="fUser" type="text" placeholder="Administrator" autocomplete="username" />
+        </label>
+        <label class="field">
+          <span data-i18n="field.pass">密码</span>
+          <input id="fPass" type="password" autocomplete="new-password" />
+        </label>
+        <label class="switch-row">
+          <input id="fSavePass" type="checkbox" checked />
+          <span class="switch-ui"></span>
+          <span data-i18n="savepass">保存密码</span>
+        </label>
+
+        <div class="share-group">
+          <div class="share-title" data-i18n="share.title">共享内容</div>
+          <div class="share-grid">
+            <label class="check"><input id="fClipboard" type="checkbox" checked /><span data-i18n="share.clipboard">共享剪贴板</span></label>
+            <label class="check"><input id="fAudio" type="checkbox" checked /><span data-i18n="share.audio">声音</span></label>
+            <label class="check"><input id="fCamera" type="checkbox" checked /><span data-i18n="share.camera">摄像头</span></label>
+            <label class="check"><input id="fPrinter" type="checkbox" checked /><span data-i18n="share.printer">打印机</span></label>
+            <label class="check"><input id="fUSB" type="checkbox" checked /><span data-i18n="share.usb">U盘设备</span></label>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="modalCancel" class="btn" data-i18n="btn.cancel">取消</button>
+          <button type="submit" id="modalSave" class="btn primary" data-i18n="btn.save">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 列表项悬浮菜单 -->
+  <div id="itemMenu" class="hidden">
+    <button class="menu-item" data-action="connect" data-i18n="menu.connect">连接</button>
+    <button class="menu-item" data-action="edit" data-i18n="menu.edit">编辑</button>
+    <button class="menu-item danger" data-action="delete" data-i18n="menu.delete">删除</button>
+  </div>
+
+  <script type="module" src="rdp.js"></script>
+</body>
+</html>

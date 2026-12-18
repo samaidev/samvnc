@@ -142,6 +142,10 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case p == "/api/rdp/computers" || strings.HasPrefix(p, "/api/rdp/computers/"):
+		s.apiRDPComputers(w, r)
+	case p == "/api/rdp/config":
+		s.apiRDPConfig(w, r)
 	case p == "/api/status":
 		s.apiStatus(w, r)
 	case p == "/api/click":

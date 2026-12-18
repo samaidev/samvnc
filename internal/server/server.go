@@ -9,6 +9,8 @@ package server
 import (
         "log"
         "net/http"
+        "os"
+        "path/filepath"
         "sync"
         "time"
 
@@ -20,7 +22,8 @@ import (
         "github.com/samaidev/samvnc/internal/config"
         "github.com/samaidev/samvnc/internal/input"
         "github.com/samaidev/samvnc/internal/protocol"
-        "github.com/samaidev/samvnc/internal/relay"
+        	"github.com/samaidev/samvnc/internal/rdpstore"
+	"github.com/samaidev/samvnc/internal/relay"
 )
 
 var upgrader = websocket.Upgrader{
@@ -43,7 +46,9 @@ type Server struct {
         httpMu   sync.Mutex
         httpSess *HTTPSession
 
-        api *apiState // HTTP API state (CDP + capturer + injector)
+        	api *apiState // HTTP API state (CDP + capturer + injector)
+
+	rdpStore *rdpstore.Store // saved RDP computers (rdp.json)
 }
 
 // New constructs a Server.
@@ -60,9 +65,19 @@ func New(cfg config.Config, relayURL string) *Server {
         } else {
                 s.logf = func(string, ...any) {}
         }
-        // Initialize API state (CDP client + X11 capturer/injector)
-        s.api = newAPIState(cfg.CDPAddr)
-        return s
+        	// Initialize API state (CDP client + X11 capturer/injector)
+	s.api = newAPIState(cfg.CDPAddr)
+	// RDP computer list lives next to the other SamVNC state files.
+	dataDir := cfg.DataDir
+	if dataDir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dataDir = filepath.Join(home, ".samvnc")
+		} else {
+			dataDir = ".samvnc"
+		}
+	}
+	s.rdpStore = rdpstore.New(filepath.Join(dataDir, "rdp.json"))
+	return s
 }
 
 // SetRelayURL updates the public URL (called when the tunnel publishes it).

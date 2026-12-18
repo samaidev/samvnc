@@ -20,6 +20,7 @@ package main
 import (
         "fmt"
         "log"
+        "net/url"
         "os"
         "os/exec"
         "os/signal"
@@ -276,14 +277,19 @@ func (a *TrayApp) onMenuItem(itemID string) {
                 a.toggleAutoStart(true)
         case "autostart_off":
                 a.toggleAutoStart(false)
-        case "settings":
-                // INLINE, not in a goroutine: the dialog runs a nested message pump
-                // on THIS thread (same pattern as TrackPopupMenu's modal loop). A
-                // dedicated goroutine can get pinned to the tray's locked OS thread
-                // by the scheduler and then starve forever behind GetMessage — that
-                // produced the frozen zombie dialog and a settingsDialogOpen guard
-                // stuck true, which silently ignored every later Settings click.
-                a.openSettings()
+        		case "settings":
+			// INLINE, not in a goroutine: the dialog runs a nested message pump
+			// on THIS thread (same pattern as TrackPopupMenu's modal loop). A
+			// dedicated goroutine can get pinned to the tray's locked OS thread
+			// by the scheduler and then starve forever behind GetMessage — that
+			// produced the frozen zombie dialog and a settingsDialogOpen guard
+			// stuck true, which silently ignored every later Settings click.
+			a.openSettings()
+		case "rdp":
+			// Open the RDP page (computer list + browser RDP client) in the
+			// default browser. Runs off the UI thread: it may start the server
+			// and wait for the listener.
+			go a.openRDP()
         case "copy_address":
                 a.copyAddress()
         case "exit":
@@ -555,6 +561,46 @@ func (a *TrayApp) applySettings(newSettings *settings.Settings, oldKey, oldToken
         }
 }
 
+// openRDP opens the RDP page in the default browser. It starts the embedded
+// server when it is stopped and waits briefly for the local listener.
+func (a *TrayApp) openRDP() {
+		a.mu.Lock()
+		running := a.state == stateRunning || a.state == stateStarting
+		token := a.settings.AuthToken
+		a.mu.Unlock()
+
+		if !running {
+			a.startServer()
+		}
+
+		localURL := ""
+		for i := 0; i < 100; i++ {
+			a.mu.Lock()
+			app := a.app
+			a.mu.Unlock()
+			if app != nil {
+				if u := app.LocalURL(); u != "" {
+					localURL = u
+					break
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if localURL == "" {
+			localURL = "http://127.0.0.1:8091"
+		}
+
+		pageURL := localURL + "/rdp"
+		if token != "" {
+			pageURL += "?token=" + url.QueryEscape(token)
+		}
+		if err := openURL(pageURL); err != nil {
+			log.Printf("[tray] open RDP page: %v", err)
+			return
+		}
+		log.Printf("[tray] opened RDP page: %s", pageURL)
+}
+
 // copyAddress copies the public URL with auth token to the clipboard.
 func (a *TrayApp) copyAddress() {
         a.mu.Lock()
@@ -655,11 +701,17 @@ func (a *TrayApp) refreshMenu() {
 
         items = append(items, tray.MenuItem{Separator: true})
 
-        // Settings.
-        items = append(items, tray.MenuItem{
-                ID:    "settings",
-                Label: tr("menu.settings"),
-        })
+        		// Settings.
+		items = append(items, tray.MenuItem{
+			ID:    "settings",
+			Label: tr("menu.settings"),
+		})
+
+		// RDP remote desktop page (computer list + built-in RDP client).
+		items = append(items, tray.MenuItem{
+			ID:    "rdp",
+			Label: tr("menu.rdp"),
+		})
 
         // Copy Address.
         items = append(items, tray.MenuItem{
