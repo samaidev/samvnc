@@ -1,7 +1,7 @@
 # sync-release-mirrors: Release 发布后自动——
 #   1) 从最新统一发布取安装包资产, 重算 manifest.txt 并提交回本仓库 (GitHub raw 清单立即生效)
 #   2) HuggingFace dataset 镜像 (mojoz/samvnc_r): 删仓重建, latest-only
-#   3) ModelScope dataset 镜像 (zhuqingshui168/samvnc_r): 同步上传 + 清理旧版 exe
+#   3) ModelScope dataset 镜像 (luoyunlan168/samvnc_r): 同步上传 + 清理旧版 exe
 # 镜像执行 latest-only 策略: 只保留当前最新安装包, 真实文件名原样上传。
 # 凭证全部走仓库 Secrets: HF_TOKEN / MS_TOKEN (未配置则自动跳过对应渠道)。
 # 本文件由统一分发体系生成 (downinstall/products), 路由安装器 config.h 与此对应。

@@ -202,4 +202,5 @@ jobs:
           python ci/publish_channels.py \
             --dist assets --product samvnc --version "$GITHUB_REF_NAME" \
             --repo samaidev/samvnc --catalog catalog.json \
+            --account-ms luoyunlan168 \
             --glob "samvnc"

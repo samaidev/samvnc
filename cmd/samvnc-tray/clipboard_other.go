@@ -3,11 +3,17 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // copyToClipboard copies text to the system clipboard on macOS/Linux:
@@ -61,36 +67,81 @@ func copyToClipboard(text string) error {
 }
 
 // clipboardViaPythonGTK sets the clipboard through python3 + PyGObject
-// (GTK 3, falling back to GTK 4). Works on both X11 and Wayland GNOME
-// sessions. The script is inline so no helper file has to be shipped.
+// (GTK 3). Works on both X11 and Wayland GNOME sessions. The script is
+// inline so no helper file has to be shipped.
+//
+// The helper MUST stay alive after setting the text: X11 and Wayland
+// selections are served by the owning process, and Wayland only lets a
+// focused client claim the clipboard. The earlier version set the text
+// and exited immediately, so the clipboard was empty right after Copy
+// Address (verified on Ubuntu GNOME Wayland where wl-copy/xclip/xsel are
+// not installed). It now shows a 1px undecorated window to take focus,
+// stores the text, hides the window and idles in Gtk.main() until the
+// next copy kills it (PID file) or one hour passes.
 func clipboardViaPythonGTK(text string) error {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		return err
 	}
 	script := `
-import sys
-try:
-    import gi
-    gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Gdk
-    cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+import sys, gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+w = Gtk.Window()
+w.set_decorated(False)
+w.set_default_size(1, 1)
+w.move(0, 0)
+w.show_all()
+w.present()
+cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+def store():
     cb.set_text(sys.argv[1], -1)
-    cb.store()
-except Exception:
-    gi.require_version("Gtk", "4.0")
-    from gi.repository import Gdk
-    cb = Gdk.Display.get_default().get_clipboard()
-    cb.set_content(Gdk.ContentProvider.new_for_value(sys.argv[1]))
-print("CLIP_OK")
+    w.hide()
+    print("CLIP_OK", flush=True)
+    return False
+GLib.timeout_add(300, store)
+GLib.timeout_add_seconds(3600, lambda: Gtk.main_quit() and False)
+Gtk.main()
 `
+
+	// Replace the helper from a previous copy (it still owns the old text).
+	pidFile := filepath.Join(os.TempDir(), fmt.Sprintf("samvnc-clipboard-%d.pid", os.Getuid()))
+	if b, err := os.ReadFile(pidFile); err == nil {
+		if old, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && old > 1 {
+			_ = syscall.Kill(old, syscall.SIGTERM)
+		}
+	}
+
 	cmd := exec.Command(python, "-c", script, text)
-	out, err := cmd.Output()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(string(out), "CLIP_OK") {
-		return fmt.Errorf("clipboard helper exited without confirmation")
+	if err := cmd.Start(); err != nil {
+		return err
 	}
-	return nil
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0600)
+
+	// Read the CLIP_OK line, then reap the helper only when it exits later.
+	lines := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(stdout).ReadString('\n')
+		lines <- line
+		_ = cmd.Wait()
+	}()
+
+	select {
+	case line := <-lines:
+		if !strings.Contains(line, "CLIP_OK") {
+			return fmt.Errorf("clipboard helper exited without confirmation")
+		}
+		return nil
+	case <-time.After(2 * time.Second):
+		// Helper still starting; it must at least be alive.
+		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+			return err
+		}
+		return nil
+	}
 }
