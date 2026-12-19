@@ -157,6 +157,14 @@ func main() {
                 }
         }
 
+        // Single instance: one tray per user/session. A second launch exits
+        // before it can touch the first instance's server or tunnel, and it
+        // cannot add a second tray icon.
+        if !acquireSingleInstance() {
+                log.Printf("another SamVNC tray is already running — exiting")
+                return
+        }
+
         // Kill stale processes from a previous run (prevents "Tunnel occupied").
         // Needs the tunnel key so only OUR stale aitun clients are targeted.
         killStaleProcesses(s.AgentToken)

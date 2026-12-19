@@ -75,7 +75,6 @@ var (
         pSelectObject           = g32.NewProc("SelectObject")
 
         k32                 = windows.NewLazySystemDLL("Kernel32.dll")
-        pCreateMutex        = k32.NewProc("CreateMutexW")
         pGetModuleHandle    = k32.NewProc("GetModuleHandleW")
         pGetCurrentThreadId = k32.NewProc("GetCurrentThreadId")
 
@@ -996,19 +995,6 @@ func (t *winTray) Run() error {
         // to migrate is a scheduling race, which made the bug intermittent.
         runtime.LockOSThread()
         defer runtime.UnlockOSThread()
-
-        // Single instance: a second tray would register a second icon and
-        // fight over the tunnel/server subprocess. If another instance is
-        // already running, exit quietly.
-        mutexNamePtr, _ := windows.UTF16PtrFromString("Local\\SamVNCTraySingleInstance")
-        hMutex, _, mutexErr := pCreateMutex.Call(
-                0,
-                0,
-                uintptr(unsafe.Pointer(mutexNamePtr)),
-        )
-        if hMutex != 0 && mutexErr == syscall.Errno(183) { // ERROR_ALREADY_EXISTS
-                return fmt.Errorf("SamVNC tray is already running")
-        }
 
         initTrayLog()
 
