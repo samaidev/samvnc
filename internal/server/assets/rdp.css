@@ -328,3 +328,63 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #sessionTitle { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
   #sessionStatus { display: none; }
 }
+
+/* file transfer panel */
+.file-badge {
+  display: inline-block; margin-left: 5px; padding: 0 6px;
+  min-width: 18px; height: 18px; line-height: 18px; text-align: center;
+  border-radius: 9px; background: var(--accent); color: #fff;
+  font-size: 11px; font-weight: 700;
+}
+#filePanel {
+  position: absolute; right: 10px; bottom: 10px; z-index: 22;
+  width: 400px; max-width: calc(100% - 20px); max-height: 62vh;
+  display: flex; flex-direction: column;
+  background: rgba(255, 253, 248, .98);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.fp-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.fp-title { font-weight: 600; color: var(--text); }
+.fp-btn {
+  padding: 5px 12px; border-radius: 7px; border: 1px solid var(--accent);
+  background: var(--accent); color: #fff; font-size: 13px; font-weight: 600;
+}
+.fp-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.fp-close {
+  width: 28px; height: 28px; border: none; border-radius: 7px;
+  background: transparent; color: var(--muted); font-size: 14px;
+}
+.fp-close:hover { background: var(--panel-2); color: var(--text); }
+.fp-hint {
+  padding: 8px 12px; font-size: 12px; line-height: 1.6;
+  color: var(--muted); border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.fp-list { overflow-y: auto; padding: 6px 8px 8px; }
+.fp-empty { padding: 14px 6px; color: var(--muted); font-size: 13px; text-align: center; }
+.fp-section {
+  padding: 8px 4px 4px; font-size: 11px; font-weight: 600;
+  letter-spacing: .3px; color: var(--muted);
+}
+.fp-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 6px; border-radius: 8px;
+}
+.fp-item:hover { background: var(--panel-2); }
+.fp-info { min-width: 0; flex: 1 1 auto; }
+.fp-name {
+  font-size: 13px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fp-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.fp-action {
+  flex: 0 0 auto; padding: 4px 10px; border-radius: 7px;
+  border: 1px solid var(--border-strong); background: var(--panel);
+  color: var(--text); font-size: 12px;
+}
+.fp-action:hover { background: var(--panel-2); border-color: var(--accent); color: var(--accent); }

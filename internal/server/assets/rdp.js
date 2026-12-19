@@ -50,6 +50,21 @@ const I18N = {
     'bar.fn': 'Fn 功能键',
     'bar.fs': '全屏',
     'bar.disconnect': '断开',
+    'bar.files': '📁 文件',
+    'fp.title': '文件传输',
+    'fp.upload': '上传文件',
+    'fp.close': '关闭',
+    'fp.hint': '在远程按 Ctrl+C 复制文件后，会出现在这里，点击“下载”保存到本机。要传给远程：点“上传文件”或把文件拖进窗口，再在远程按 Ctrl+V 粘贴。',
+    'fp.empty': '暂无文件',
+    'fp.remote': '远程剪贴板里的文件',
+    'fp.local': '准备发送到远程的文件（请在远程按 Ctrl+V 粘贴）',
+    'fp.download': '下载',
+    'fp.downloading': '下载中…',
+    'fp.done': '已下载',
+    'fp.failed': '失败，点击重试',
+    'fp.ready': '已就绪',
+    'fp.folder': '文件夹（暂不支持）',
+    'fp.needClip': '这台电脑没有开启“共享剪贴板”，文件复制不可用。',
     'overlay.retry': '重试',
     'overlay.back': '返回列表',
     'modal.add': '添加电脑',
@@ -128,6 +143,21 @@ const I18N = {
     'bar.fn': 'Fn Keys',
     'bar.fs': 'Fullscreen',
     'bar.disconnect': 'Disconnect',
+    'bar.files': '📁 Files',
+    'fp.title': 'File transfer',
+    'fp.upload': 'Upload files',
+    'fp.close': 'Close',
+    'fp.hint': 'Copy a file on the remote PC (Ctrl+C) — it appears here; click Download to save it. To send files: click Upload or drop files into the window, then press Ctrl+V on the remote PC.',
+    'fp.empty': 'No files',
+    'fp.remote': 'Files on the remote clipboard',
+    'fp.local': 'Files ready to send (press Ctrl+V on the remote PC)',
+    'fp.download': 'Download',
+    'fp.downloading': 'Downloading…',
+    'fp.done': 'Downloaded',
+    'fp.failed': 'Failed — click to retry',
+    'fp.ready': 'Ready',
+    'fp.folder': 'Folder (not supported yet)',
+    'fp.needClip': 'Clipboard sharing is off for this computer, so file copy is not available.',
     'overlay.retry': 'Retry',
     'overlay.back': 'Back to list',
     'modal.add': 'Add Computer',
@@ -257,6 +287,7 @@ function toggleLanguage() {
     $('sessionTitle').textContent = currentPC.name || currentPC.host;
     if (active) updateStatusLabel();
   }
+  renderFilePanel();
   if (!$('modal').classList.contains('hidden')) {
     $('modalTitle').textContent = editingId ? t('modal.edit') : t('modal.add');
   }
@@ -822,7 +853,7 @@ function remoteCoords(clientX, clientY) {
 
 function isOverlayTarget(e) {
   const tg = e.target;
-  return !!(tg && tg.closest && tg.closest('#fnPanel, #overlay, #kbInput'));
+  return !!(tg && tg.closest && tg.closest('#fnPanel, #overlay, #kbInput, #filePanel'));
 }
 
 function bindInput() {
@@ -916,7 +947,7 @@ function bindInput() {
   window.addEventListener('keydown', (e) => {
     if (!session || !active) return;
     if (e.target === $('kbInput')) return; // handled below
-    if (e.target && e.target.closest && e.target.closest('#modal')) return;
+    if (e.target && e.target.closest && e.target.closest('#modal, #filePanel')) return;
     const sc = SCANCODES[e.code];
     if (sc === undefined) return;
     e.preventDefault();
@@ -1014,8 +1045,32 @@ function releaseStickyMods(sendRelease) {
 }
 
 // ---------------------------------------------------------------- clipboard
+// The first local clipboard push initializes the CLIPRDR channel on the
+// remote side (the client is not "Ready" for file copy until the remote
+// acknowledges its initial FormatList). The force-update callback may fire
+// before builder.connect() resolves, so keep the payload until a session
+// exists.
+let pendingClipInitial = null;
+
+async function sendInitialClipboard(payload) {
+  if (!session || !currentMod) return;
+  try {
+    const data = new currentMod.ClipboardData();
+    if (payload) data.addText('text/plain', payload);
+    await session.onClipboardPaste(data);
+  } catch (_) { /* ignore */ }
+}
+
+function flushInitialClipboard() {
+  if (pendingClipInitial === null) return;
+  const p = pendingClipInitial;
+  pendingClipInitial = null;
+  sendInitialClipboard(p);
+}
+
 function setupClipboard(builder, mod) {
   let ready = false;
+  pendingClipInitial = null;
 
   builder.remoteClipboardChangedCallback((data) => {
     ready = true;
@@ -1046,12 +1101,300 @@ function setupClipboard(builder, mod) {
         payload = await navigator.clipboard.readText();
       }
     } catch (_) { /* permission denied — send empty clipboard */ }
-    try {
-      const data = new mod.ClipboardData();
-      if (payload) data.addText('text/plain', payload);
-      if (session) await session.onClipboardPaste(data);
-    } catch (_) { /* ignore */ }
+    if (session) await sendInitialClipboard(payload);
+    else pendingClipInitial = payload;
   });
+}
+
+// ---------------------------------------------------------------- file transfer
+// Files go through the RDP clipboard channel (CLIPRDR file copy): files copied
+// on the remote PC show up here for download; local files picked or dropped
+// are advertised to the remote clipboard so Ctrl+V pastes them there.
+const ft = {
+  enabled: false,
+  remote: [],          // [{ name, size, isDirectory, clipDataId, index, status }]
+  uploaded: new Map(), // index -> File (advertised to the remote)
+  local: [],           // [{ name, size, status }]
+  streams: new Map(),  // streamId -> download state
+  nextStream: 1,
+};
+
+function resetFileTransfer() {
+  ft.enabled = false;
+  ft.remote = [];
+  ft.uploaded.clear();
+  ft.local = [];
+  ft.streams.clear();
+  ft.nextStream = 1;
+}
+
+function fmtSize(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+}
+
+function updateFileBadge() {
+  const badge = $('fileBadge');
+  if (!badge) return;
+  const n = ft.remote.length;
+  badge.textContent = n ? String(n) : '';
+  badge.classList.toggle('hidden', n === 0);
+}
+
+function renderFilePanel() {
+  const list = $('fpList');
+  if (!list) return;
+  list.textContent = '';
+  if (!ft.enabled) {
+    const note = document.createElement('div');
+    note.className = 'fp-empty';
+    note.textContent = t('fp.needClip');
+    list.appendChild(note);
+    return;
+  }
+  if (!ft.remote.length && !ft.local.length) {
+    const note = document.createElement('div');
+    note.className = 'fp-empty';
+    note.textContent = t('fp.empty');
+    list.appendChild(note);
+    return;
+  }
+  const addSection = (titleKey) => {
+    const h = document.createElement('div');
+    h.className = 'fp-section';
+    h.textContent = t(titleKey);
+    list.appendChild(h);
+  };
+  const addRow = (name, size, statusText, actionLabel, onAction) => {
+    const row = document.createElement('div');
+    row.className = 'fp-item';
+    const info = document.createElement('div');
+    info.className = 'fp-info';
+    const n = document.createElement('div');
+    n.className = 'fp-name';
+    n.textContent = name;
+    n.title = name;
+    const m = document.createElement('div');
+    m.className = 'fp-meta';
+    m.textContent = (size > 0 ? fmtSize(size) : '') + (statusText ? (size > 0 ? ' · ' : '') + statusText : '');
+    info.append(n, m);
+    row.appendChild(info);
+    if (onAction) {
+      const b = document.createElement('button');
+      b.className = 'fp-action';
+      b.textContent = actionLabel;
+      b.addEventListener('click', onAction);
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  };
+
+  if (ft.remote.length) {
+    addSection('fp.remote');
+    ft.remote.forEach((item, index) => {
+      if (item.isDirectory) {
+        addRow(item.name, 0, t('fp.folder'));
+        return;
+      }
+      let statusText = '';
+      let actionLabel = t('fp.download');
+      let onAction = () => downloadRemoteFile(index);
+      if (item.status === 'downloading') {
+        statusText = item.expected ? `${fmtSize(item.received || 0)} / ${fmtSize(item.expected)}` : t('fp.downloading');
+      } else if (item.status === 'done') {
+        statusText = t('fp.done');
+        onAction = null;
+      } else if (item.status === 'failed') {
+        statusText = '';
+        actionLabel = t('fp.failed');
+      }
+      addRow(item.name, item.size, statusText, onAction ? actionLabel : null, onAction);
+    });
+  }
+  if (ft.local.length) {
+    addSection('fp.local');
+    ft.local.forEach((item) => {
+      addRow(item.name, item.size, item.status === 'failed' ? t('fp.failed') : t('fp.ready'));
+    });
+  }
+}
+
+function fileExt(name, fields) {
+  try {
+    if (!session || !currentMod) return false;
+    session.invokeExtension(new currentMod.Extension(name, fields));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function requestRemoteFile(streamId, item, flags, position, size) {
+  const fields = {
+    stream_id: streamId,
+    file_index: item.index,
+    flags,
+    position,
+    size,
+  };
+  if (typeof item.clipDataId === 'number') fields.clip_data_id = item.clipDataId;
+  if (!fileExt('request_file_contents', fields)) {
+    item.status = 'failed';
+    ft.streams.delete(streamId);
+    renderFilePanel();
+  }
+}
+
+function downloadRemoteFile(index) {
+  const item = ft.remote[index];
+  if (!item || !ft.enabled || !session) return;
+  if (item.status === 'downloading') return;
+  item.status = 'downloading';
+  item.expected = 0;
+  item.received = 0;
+  item.chunks = [];
+  const sid = ft.nextStream++;
+  ft.streams.set(sid, { kind: 'size', item });
+  renderFilePanel();
+  requestRemoteFile(sid, item, 1, 0, 8);
+}
+
+function finishDownload(item, chunks) {
+  try {
+    const blob = new Blob(chunks, { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.name || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (_) { /* ignore */ }
+  item.status = 'done';
+  item.chunks = [];
+  renderFilePanel();
+}
+
+function uploadFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (!ft.enabled || !session || !currentMod) return;
+  ft.uploaded.clear();
+  ft.local = files.map((f, i) => {
+    ft.uploaded.set(i, f);
+    return { name: f.name, size: f.size, status: 'ready' };
+  });
+  const descriptors = files.map((f) => ({
+    name: f.name,
+    size: f.size,
+    lastModified: f.lastModified || 0,
+  }));
+  if (!fileExt('initiate_file_copy', descriptors)) {
+    ft.local.forEach((x) => { x.status = 'failed'; });
+  }
+  renderFilePanel();
+}
+
+function setupFileTransfer(builder, mod) {
+  resetFileTransfer();
+  ft.enabled = true;
+
+  builder.extension(new mod.Extension('files_available_callback', (files, clipDataId) => {
+    ft.remote = (Array.isArray(files) ? files : []).map((f, i) => ({
+      name: f.name || `file_${i}`,
+      size: Number(f.size) || 0,
+      isDirectory: !!f.isDirectory,
+      clipDataId: typeof clipDataId === 'number' ? clipDataId : undefined,
+      index: i,
+      status: 'available',
+    }));
+    updateFileBadge();
+    renderFilePanel();
+  }));
+
+  builder.extension(new mod.Extension('file_contents_request_callback', async (req) => {
+    // The remote PC asks for a local file we advertised (upload).
+    const submit = (isError, data) => {
+      fileExt('submit_file_contents', {
+        stream_id: req.streamId,
+        is_error: isError,
+        data: data || new Uint8Array(0),
+      });
+    };
+    const file = ft.uploaded.get(req.index);
+    if (!file) { submit(true); return; }
+    try {
+      if (req.flags & 1) {
+        const sizeBytes = new Uint8Array(8);
+        new DataView(sizeBytes.buffer).setBigUint64(0, BigInt(file.size), true);
+        submit(false, sizeBytes);
+      } else if (req.flags & 2) {
+        const start = Number(req.position) || 0;
+        const len = Number(req.size) || 0;
+        const buf = await file.slice(start, start + len).arrayBuffer();
+        submit(false, new Uint8Array(buf));
+      } else {
+        submit(true);
+      }
+    } catch (_) {
+      submit(true);
+    }
+  }));
+
+  builder.extension(new mod.Extension('file_contents_response_callback', (resp) => {
+    const st = ft.streams.get(resp.streamId);
+    if (!st) return;
+    const item = st.item;
+    const raw = resp.data;
+    const bytes = raw instanceof Uint8Array ? raw :
+      (raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw || []));
+    if (resp.isError) {
+      ft.streams.delete(resp.streamId);
+      item.status = 'failed';
+      renderFilePanel();
+      return;
+    }
+    if (st.kind === 'size') {
+      ft.streams.delete(resp.streamId);
+      if (bytes.length < 8) {
+        item.status = 'failed';
+        renderFilePanel();
+        return;
+      }
+      const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
+      const size = Number(view.getBigUint64(0, true));
+      item.expected = size;
+      item.received = 0;
+      item.chunks = [];
+      if (size === 0) { finishDownload(item, []); return; }
+      const sid = ft.nextStream++;
+      ft.streams.set(sid, { kind: 'data', item });
+      renderFilePanel();
+      requestRemoteFile(sid, item, 2, 0, size);
+      return;
+    }
+    if (bytes.length) {
+      item.chunks.push(bytes);
+      item.received = (item.received || 0) + bytes.length;
+    }
+    if ((item.expected || 0) > 0 && (item.received || 0) >= item.expected) {
+      ft.streams.delete(resp.streamId);
+      finishDownload(item, item.chunks || []);
+      return;
+    }
+    // Large files may arrive in several chunks on the same stream: wait for
+    // the rest instead of marking the download complete early.
+    renderFilePanel();
+  }));
+
+  builder.extension(new mod.Extension('lock_callback', () => {}));
+  builder.extension(new mod.Extension('unlock_callback', () => {}));
+  builder.extension(new mod.Extension('locks_expired_callback', () => {}));
+  builder.extension(new mod.Extension('format_list_response_callback', () => {}));
 }
 
 // ---------------------------------------------------------------- session
@@ -1069,6 +1412,11 @@ function cleanupSessionState() {
   try { $('kbInput').blur(); } catch (_) { /* ignore */ }
   $('kbInput').value = '';
   touchId = null;
+  resetFileTransfer();
+  $('filePanel').classList.add('hidden');
+  $('fileToggle').classList.remove('active');
+  $('fileToggle').classList.add('hidden');
+  $('fpInput').value = '';
 }
 
 async function disconnect() {
@@ -1136,12 +1484,22 @@ async function connectComputer(pc) {
     builder.setCursorStyleCallback(function (style) {
       $('glCanvas').style.cursor = style || 'default';
     });
-    if (pc.options && pc.options.clipboard) setupClipboard(builder, mod);
+    const clipOn = !!(pc.options && pc.options.clipboard);
+    $('fileToggle').classList.toggle('hidden', !clipOn);
+    $('filePanel').classList.add('hidden');
+    $('fileToggle').classList.remove('active');
+    if (clipOn) {
+      setupClipboard(builder, mod);
+      setupFileTransfer(builder, mod);
+    } else {
+      resetFileTransfer();
+    }
 
     const s = await builder.connect();
     if (!connecting) { try { s.shutdown(); } catch (_) { /* ignore */ } return; }
 
     session = s;
+    if (clipOn) flushInitialClipboard();
     lastW = size.w;
     lastH = size.h;
 
@@ -1272,6 +1630,44 @@ function bindUI() {
     }
   });
 
+  // File transfer panel: remote clipboard files (download) and local uploads.
+  $('fileToggle').addEventListener('click', () => {
+    const panel = $('filePanel');
+    const show = panel.classList.contains('hidden');
+    $('fnPanel').classList.add('hidden');
+    $('fnToggle').classList.remove('active');
+    try { $('kbInput').blur(); } catch (_) { /* ignore */ }
+    panel.classList.toggle('hidden', !show);
+    $('fileToggle').classList.toggle('active', show);
+    if (show) renderFilePanel();
+  });
+  $('fpClose').addEventListener('click', () => {
+    $('filePanel').classList.add('hidden');
+    $('fileToggle').classList.remove('active');
+  });
+  $('fpPick').addEventListener('click', () => $('fpInput').click());
+  $('fpInput').addEventListener('change', () => {
+    uploadFiles($('fpInput').files);
+    $('fpInput').value = '';
+  });
+  // Drag local files onto the remote screen to send them (then Ctrl+V remotely).
+  const stage = $('stage');
+  stage.addEventListener('dragover', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  });
+  stage.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      uploadFiles(e.dataTransfer.files);
+      $('filePanel').classList.remove('hidden');
+      $('fileToggle').classList.add('active');
+    }
+  });
+
   $('fsToggle').addEventListener('click', async () => {
     try {
       if (!document.fullscreenElement) await $('sessionView').requestFullscreen();
@@ -1299,6 +1695,11 @@ function bindUI() {
     if (e.key === 'Escape') {
       if (!$('modal').classList.contains('hidden')) { closeModal(); return; }
       if (!$('itemMenu').classList.contains('hidden')) { hideItemMenu(); return; }
+      if (!$('filePanel').classList.contains('hidden')) {
+        $('filePanel').classList.add('hidden');
+        $('fileToggle').classList.remove('active');
+        return;
+      }
     }
   });
 }

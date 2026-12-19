@@ -49,6 +49,7 @@
       <button class="bar-btn lang-btn" data-i18n-title="lang.title" title="语言">EN</button>
       <button id="kbToggle" class="bar-btn" data-i18n="bar.kb">⌨ 键盘</button>
       <button id="fnToggle" class="bar-btn" data-i18n="bar.fn">Fn 功能键</button>
+      <button id="fileToggle" class="bar-btn hidden"><span data-i18n="bar.files">📁 文件</span><span id="fileBadge" class="file-badge hidden"></span></button>
       <button id="fsToggle" class="bar-btn" data-i18n-title="bar.fs" title="全屏">⛶</button>
       <button id="disconnectBtn" class="bar-btn danger" data-i18n="bar.disconnect">断开</button>
     </div>
@@ -112,6 +113,19 @@
           <button data-code="F11">F11</button>
           <button data-code="F12">F12</button>
         </div>
+      </div>
+
+      <!-- 文件传输面板：远程剪贴板文件下载、本地上传 -->
+      <div id="filePanel" class="hidden">
+        <div class="fp-head">
+          <span class="fp-title" data-i18n="fp.title">文件传输</span>
+          <span class="spacer"></span>
+          <button id="fpPick" class="fp-btn" data-i18n="fp.upload">上传文件</button>
+          <button id="fpClose" class="fp-close" data-i18n-title="fp.close" title="关闭">✕</button>
+          <input id="fpInput" type="file" multiple class="hidden" />
+        </div>
+        <div class="fp-hint" data-i18n="fp.hint"></div>
+        <div id="fpList" class="fp-list"></div>
       </div>
 
       <!-- 连接状态 / 错误覆盖层 -->
