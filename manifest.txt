@@ -1,4 +1,4 @@
-v1.8.2
-SamVNC-1.8.2-windows-amd64-setup.exe
-12512860
-bb60733ee9088c7d6b3a252dd61620a954c2b08e8f9edbc25b6d1a7d4a388e45
+v1.8.3
+SamVNC-1.8.3-windows-amd64-setup.exe
+12436814
+56b9cb8b1536aad3801eb258a5d13630b65a25776d79096f81c11e64458aeceb
